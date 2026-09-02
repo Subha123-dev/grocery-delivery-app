@@ -1,19 +1,39 @@
-import React, { useState } from 'react';
-import {
-  ShoppingCart,
-  X,
-  Plus,
-  Minus,
-  Trash2,
-  CheckCircle,
-  Banknote,
-  QrCode,
-  CreditCard,
-  MapPin,
-  ArrowLeft,
-  ShieldCheck,
-  Clock
-} from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+
+// Play a pleasant, modern success chime using the Web Audio API
+const playOrderSuccessSound = () => {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+
+    const notes = [
+      { freq: 523.25, time: 0, duration: 0.12 },    // C5
+      { freq: 659.25, time: 0.1, duration: 0.12 },  // E5
+      { freq: 783.99, time: 0.2, duration: 0.15 },  // G5
+      { freq: 1046.50, time: 0.32, duration: 0.35 } // C6 (final chime)
+    ];
+
+    notes.forEach((note) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(note.freq, ctx.currentTime + note.time);
+
+      gain.gain.setValueAtTime(0.2, ctx.currentTime + note.time);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + note.time + note.duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(ctx.currentTime + note.time);
+      osc.stop(ctx.currentTime + note.time + note.duration);
+    });
+  } catch (err) {
+    console.error('Audio playback error:', err);
+  }
+};
 
 export default function CartDrawer({
   isOpen,
@@ -22,393 +42,336 @@ export default function CartDrawer({
   updateQuantity,
   removeFromCart,
   orderPlaced,
-  onCheckout
+  onCheckout,
+  currentUser,
+  userProfile,
+  onOpenAuth,
 }) {
-  const [checkoutStep, setCheckoutStep] = useState('cart'); // 'cart' | 'address' | 'payment'
-  const [paymentMethod, setPaymentMethod] = useState('upi'); // default 'upi'
+  const [step, setStep] = useState('cart');
 
-  const [address, setAddress] = useState({
+  const [addressData, setAddressData] = useState({
     name: '',
     phone: '',
     street: '',
-    city: '',
-    pincode: ''
+    city: 'Barrackpore',
+    pincode: '700120',
   });
 
-  const [cardDetails, setCardDetails] = useState({ cardNumber: '', expiry: '', cvv: '' });
-  const [transactionRef, setTransactionRef] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
+  useEffect(() => {
+    if (userProfile) {
+      setAddressData({
+        name: userProfile.full_name || '',
+        phone: userProfile.phone || '',
+        street: userProfile.address || '',
+        city: userProfile.city || 'Barrackpore',
+        pincode: userProfile.pincode || '700120',
+      });
+    }
+  }, [userProfile]);
+
+  useEffect(() => {
+    if (!isOpen || orderPlaced) {
+      setStep('cart');
+    }
+  }, [isOpen, orderPlaced]);
 
   if (!isOpen) return null;
 
-  const subtotal = cart.reduce((total, item) => total + item.price * item.quantity, 0);
-  const deliveryFee = subtotal > 0 ? (subtotal > 499 ? 0 : 40) : 0;
-  const total = subtotal + deliveryFee;
+  const totalAmount = cart.reduce((total, item) => total + item.price * item.quantity, 0);
 
-  // Dynamic UPI payment URL for QR Generation
-  // Change your-upi-id@bank to your merchant/personal UPI ID (e.g., 9876543210@paytm or yourname@oksbi)
-  const upiId = 'freshbasket@upi';
-  const merchantName = 'FreshBasket Grocery';
-  const upiPayUrl = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(merchantName)}&am=${total}&cu=INR&tn=Grocery%20Order`;
-  const qrCodeImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(upiPayUrl)}`;
-
-  const handleAddressSubmit = (e) => {
-    e.preventDefault();
-    if (!address.name || !address.phone || !address.street || !address.pincode) {
-      alert('Please fill all delivery address details.');
-      return;
-    }
-    setCheckoutStep('payment');
+  const handleAddressChange = (e) => {
+    const { name, value } = e.target;
+    setAddressData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleFinalPlaceOrder = () => {
-    if (paymentMethod === 'card' && (!cardDetails.cardNumber || !cardDetails.expiry || !cardDetails.cvv)) {
-      alert('Please enter complete card details.');
+  const handleProceedToPayment = (e) => {
+    e.preventDefault();
+    if (!addressData.name.trim() || !addressData.phone.trim() || !addressData.street.trim()) {
+      alert('Please fill in your Name, Phone Number, and Complete Address.');
       return;
     }
+    setStep('payment');
+  };
 
-    setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
-      onCheckout({
-        address,
-        paymentMethod,
-        transactionRef,
-        total
-      });
-      setCheckoutStep('cart');
-    }, 1500);
+  const handleConfirmOrder = () => {
+    // 1. Play pleasant confirmation chime instantly
+    playOrderSuccessSound();
+
+    // 2. Submit order to database
+    onCheckout({
+      address: addressData,
+      paymentMethod: 'Cash On Delivery',
+      paymentId: 'COD-' + Date.now().toString().slice(-6),
+      total: totalAmount,
+    });
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex justify-end">
-      {/* Backdrop overlay */}
-      <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose}></div>
-
-      {/* Drawer Panel */}
-      <div className="relative w-full max-w-md bg-white h-full shadow-2xl flex flex-col z-40">
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/70 backdrop-blur-xs">
+      <div className="bg-white w-full max-w-md h-full shadow-2xl flex flex-col justify-between">
         
-        {/* Header */}
-        <div className="p-4 border-b flex items-center justify-between bg-emerald-50">
+        {/* Top Header */}
+        <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <div className="flex items-center gap-2">
-            {checkoutStep !== 'cart' && !orderPlaced && (
-              <button
-                onClick={() => setCheckoutStep(checkoutStep === 'payment' ? 'address' : 'cart')}
-                className="p-1 rounded-full hover:bg-emerald-100 text-slate-600 mr-1 cursor-pointer transition-colors"
-                title="Go back"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-            )}
-            <ShoppingCart className="w-5 h-5 text-emerald-600" />
-            <h2 className="font-bold text-lg text-slate-800">
-              {orderPlaced
-                ? 'Order Placed'
-                : checkoutStep === 'cart'
-                ? 'Your Basket'
-                : checkoutStep === 'address'
-                ? 'Delivery Address'
-                : 'Payment & QR Scan'}
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-800">
+              {step === 'cart' && `Shopping Cart (${cart.length})`}
+              {step === 'address' && 'Delivery Address'}
+              {step === 'payment' && 'Payment & Confirmation'}
             </h2>
           </div>
-          <button onClick={onClose} className="p-1 rounded-full hover:bg-slate-200 text-slate-500 cursor-pointer">
-            <X className="w-5 h-5" />
+          <button
+            onClick={onClose}
+            className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs transition"
+          >
+            ✕
           </button>
         </div>
 
-        {/* Scrollable Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* Dynamic Body */}
+        <div className="p-5 overflow-y-auto flex-1 text-xs">
           {orderPlaced ? (
-            /* STEP 4: ORDER CONFIRMED */
-            <div className="text-center py-10 space-y-3">
-              <CheckCircle className="w-16 h-16 text-emerald-500 mx-auto animate-bounce" />
-              <h3 className="text-2xl font-bold text-slate-800">Order Confirmed!</h3>
-              <div className="bg-emerald-50 border border-emerald-100 p-4 rounded-xl text-left space-y-1 text-sm text-slate-700">
-                <p><span className="font-semibold">Recipient:</span> {address.name}</p>
-                <p><span className="font-semibold">Phone:</span> {address.phone}</p>
-                <p><span className="font-semibold">Address:</span> {address.street}, {address.city} - {address.pincode}</p>
-                <p><span className="font-semibold">Payment Mode:</span> <span className="uppercase font-bold text-emerald-700">{paymentMethod}</span></p>
-                <p><span className="font-semibold">Amount Paid:</span> ₹{total}</p>
+            <div className="h-full flex flex-col items-center justify-center text-center space-y-3 py-12">
+              <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center text-2xl font-bold shadow-xs">
+                ✓
               </div>
-              <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500 pt-2">
-                <Clock className="w-4 h-4 text-emerald-600" />
-                <span>Estimated Delivery: Within 30 to 45 minutes</span>
-              </div>
+              <h3 className="text-lg font-black text-slate-900">Order Placed Successfully!</h3>
+              <p className="text-slate-500 max-w-xs leading-relaxed">
+                Thank you for ordering with Home Made Bazaar. We are packing your fresh essentials.
+              </p>
+              <span className="text-[10px] bg-emerald-50 text-emerald-800 font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                Payment: Cash on Delivery
+              </span>
             </div>
           ) : cart.length === 0 ? (
-            /* EMPTY BASKET */
-            <div className="text-center py-16 text-slate-400">
-              <ShoppingCart className="w-12 h-12 mx-auto mb-2 opacity-50" />
-              <p>Your basket is currently empty.</p>
+            <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 space-y-2">
+              <p className="text-sm font-bold text-slate-700">Your Cart is Empty</p>
+              <p className="text-xs">Add items from the store to begin checkout.</p>
             </div>
-          ) : checkoutStep === 'cart' ? (
-            /* STEP 1: CART ITEMS */
-            cart.map((item) => {
-              const itemImg = item.images ? item.images[0] : item.image;
-              return (
-                <div key={item.id} className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100">
-                  <img src={itemImg} alt={item.name} className="w-16 h-16 object-cover rounded-lg" />
-                  <div className="flex-1">
-                    <h4 className="font-medium text-slate-800 text-sm">{item.name}</h4>
-                    <p className="text-xs text-slate-500">₹{item.price} each</p>
-
-                    <div className="flex items-center gap-2 mt-2">
-                      <button onClick={() => updateQuantity(item.id, -1)} className="p-1 rounded bg-white border border-slate-200 cursor-pointer">
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className="text-xs font-bold w-4 text-center">{item.quantity}</span>
-                      <button onClick={() => updateQuantity(item.id, 1)} className="p-1 rounded bg-white border border-slate-200 cursor-pointer">
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    <p className="font-bold text-slate-800 text-sm">₹{item.price * item.quantity}</p>
-                    <button onClick={() => removeFromCart(item.id)} className="text-red-400 hover:text-red-600 p-1 mt-2 cursor-pointer">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          ) : checkoutStep === 'address' ? (
-            /* STEP 2: ADDRESS FORM */
-            <form id="address-form" onSubmit={handleAddressSubmit} className="space-y-3 text-sm">
-              <div className="flex items-center gap-2 text-emerald-700 font-semibold mb-2">
-                <MapPin className="w-4 h-4" /> Enter Delivery Address
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Subhadip Roy"
-                  value={address.name}
-                  onChange={(e) => setAddress({ ...address, name: e.target.value })}
-                  className="w-full p-2.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Phone Number *</label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="e.g. +91 9876543210"
-                  value={address.phone}
-                  onChange={(e) => setAddress({ ...address, phone: e.target.value })}
-                  className="w-full p-2.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Street Address & Landmark *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Flat No, Apartment, Street name"
-                  value={address.street}
-                  onChange={(e) => setAddress({ ...address, street: e.target.value })}
-                  className="w-full p-2.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">City *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="City"
-                    value={address.city}
-                    onChange={(e) => setAddress({ ...address, city: e.target.value })}
-                    className="w-full p-2.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">PIN Code *</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={6}
-                    placeholder="700001"
-                    value={address.pincode}
-                    onChange={(e) => setAddress({ ...address, pincode: e.target.value })}
-                    className="w-full p-2.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                  />
-                </div>
-              </div>
-            </form>
           ) : (
-            /* STEP 3: PAYMENT & QR SCANNER */
-            <div className="space-y-4">
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Choose Payment Method
-              </p>
+            <>
+              {/* STEP 1: CART REVIEW */}
+              {step === 'cart' && (
+                <div className="space-y-3">
+                  {cart.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between gap-3"
+                    >
+                      <div className="w-12 h-12 bg-white rounded-xl overflow-hidden border border-slate-200 flex-shrink-0">
+                        <img
+                          src={item.images?.[0] || item.image}
+                          alt={item.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
 
-              {/* 1. UPI QR Option (Highlighted) */}
-              <label className={`flex flex-col gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${paymentMethod === 'upi' ? 'border-emerald-600 bg-emerald-50/50 ring-1 ring-emerald-600' : 'border-slate-200'}`}>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === 'upi'}
-                    onChange={() => setPaymentMethod('upi')}
-                    className="accent-emerald-600"
-                  />
-                  <QrCode className="w-5 h-5 text-emerald-600" />
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-bold text-slate-900 truncate">{item.name}</h4>
+                        <p className="text-slate-500 font-semibold">₹{item.price}</p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => updateQuantity(item.id, -1)}
+                          className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center font-bold text-slate-600 hover:bg-slate-100"
+                        >
+                          -
+                        </button>
+                        <span className="font-bold text-slate-900 w-4 text-center">{item.quantity}</span>
+                        <button
+                          onClick={() => updateQuantity(item.id, 1)}
+                          className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center font-bold text-slate-600 hover:bg-slate-100"
+                        >
+                          +
+                        </button>
+                        <button
+                          onClick={() => removeFromCart(item.id)}
+                          className="text-rose-500 hover:text-rose-700 ml-1 text-sm font-bold"
+                          title="Remove item"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* STEP 2: ADDRESS FORM */}
+              {step === 'address' && (
+                <form id="address-form" onSubmit={handleProceedToPayment} className="space-y-3.5">
+                  {!currentUser && (
+                    <div className="bg-amber-50 border border-amber-200 p-3 rounded-2xl text-[11px] text-amber-900 flex justify-between items-center">
+                      <span>Have an account? Sign in for fast auto-fill.</span>
+                      <button
+                        type="button"
+                        onClick={onOpenAuth}
+                        className="font-bold underline text-amber-950 ml-2"
+                      >
+                        Sign In
+                      </button>
+                    </div>
+                  )}
+
                   <div>
-                    <p className="font-bold text-sm text-slate-800">Instant UPI & QR Scanner</p>
-                    <p className="text-xs text-slate-500">Scan via Google Pay, PhonePe, Paytm, BHIM</p>
-                  </div>
-                </div>
-
-                {/* QR Code Container when UPI is active */}
-                {paymentMethod === 'upi' && (
-                  <div className="mt-2 p-4 bg-white rounded-xl border border-emerald-200 text-center space-y-3 shadow-inner">
-                    <p className="text-xs font-semibold text-slate-600">
-                      Scan this QR code with any UPI app to pay <span className="font-bold text-emerald-700 text-sm">₹{total}</span>
-                    </p>
-                    <div className="inline-block p-2 bg-white rounded-lg border border-slate-200 shadow-sm">
-                      <img
-                        src={qrCodeImageUrl}
-                        alt="UPI Payment QR Code"
-                        className="w-44 h-44 mx-auto rounded"
-                      />
-                    </div>
-                    <div className="text-[11px] text-slate-500 flex items-center justify-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Verified UPI ID: <b className="text-slate-700">{upiId}</b></span>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 text-left mb-1">
-                        UTR / Transaction Reference No. (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. 4235XXXXXXXX"
-                        value={transactionRef}
-                        onChange={(e) => setTransactionRef(e.target.value)}
-                        className="w-full p-2 text-xs border border-slate-200 rounded-lg focus:outline-emerald-500"
-                      />
-                    </div>
-                  </div>
-                )}
-              </label>
-
-              {/* 2. Cash on Delivery (COD) */}
-              <label className={`flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${paymentMethod === 'cod' ? 'border-emerald-600 bg-emerald-50/50 ring-1 ring-emerald-600' : 'border-slate-200'}`}>
-                <input
-                  type="radio"
-                  name="payment"
-                  checked={paymentMethod === 'cod'}
-                  onChange={() => setPaymentMethod('cod')}
-                  className="accent-emerald-600"
-                />
-                <Banknote className="w-5 h-5 text-emerald-600" />
-                <div>
-                  <p className="font-semibold text-sm text-slate-800">Cash On Delivery (COD)</p>
-                  <p className="text-xs text-slate-500">Pay cash directly at your doorstep</p>
-                </div>
-              </label>
-
-              {/* 3. Card Option */}
-              <label className={`flex flex-col gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${paymentMethod === 'card' ? 'border-emerald-600 bg-emerald-50/50 ring-1 ring-emerald-600' : 'border-slate-200'}`}>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === 'card'}
-                    onChange={() => setPaymentMethod('card')}
-                    className="accent-emerald-600"
-                  />
-                  <CreditCard className="w-5 h-5 text-emerald-600" />
-                  <div>
-                    <p className="font-semibold text-sm text-slate-800">Credit / Debit Card</p>
-                    <p className="text-xs text-slate-500">Visa, MasterCard, RuPay</p>
-                  </div>
-                </div>
-
-                {paymentMethod === 'card' && (
-                  <div className="space-y-2 pt-2 text-xs">
+                    <label className="block font-bold text-slate-700 mb-1">Full Name *</label>
                     <input
                       type="text"
-                      placeholder="Card Number (16 Digits)"
-                      maxLength={16}
-                      value={cardDetails.cardNumber}
-                      onChange={(e) => setCardDetails({ ...cardDetails, cardNumber: e.target.value })}
-                      className="w-full p-2 border border-slate-200 rounded-lg focus:outline-emerald-500"
+                      name="name"
+                      required
+                      value={addressData.name}
+                      onChange={handleAddressChange}
+                      placeholder="e.g. Subhajit Sar"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
                     />
-                    <div className="grid grid-cols-2 gap-2">
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Phone Number *</label>
+                    <input
+                      type="tel"
+                      name="phone"
+                      required
+                      value={addressData.phone}
+                      onChange={handleAddressChange}
+                      placeholder="e.g. +91 9876543210"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Street Address / House No. *</label>
+                    <textarea
+                      name="street"
+                      required
+                      rows="2"
+                      value={addressData.street}
+                      onChange={handleAddressChange}
+                      placeholder="e.g. Holding No. 42, Main Road, Near Kali Temple"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">City / Town *</label>
                       <input
                         type="text"
-                        placeholder="MM/YY"
-                        maxLength={5}
-                        value={cardDetails.expiry}
-                        onChange={(e) => setCardDetails({ ...cardDetails, expiry: e.target.value })}
-                        className="p-2 border border-slate-200 rounded-lg focus:outline-emerald-500"
+                        name="city"
+                        required
+                        value={addressData.city}
+                        onChange={handleAddressChange}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
                       />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Pincode *</label>
                       <input
-                        type="password"
-                        placeholder="CVV"
-                        maxLength={3}
-                        value={cardDetails.cvv}
-                        onChange={(e) => setCardDetails({ ...cardDetails, cvv: e.target.value })}
-                        className="p-2 border border-slate-200 rounded-lg focus:outline-emerald-500"
+                        type="text"
+                        name="pincode"
+                        required
+                        value={addressData.pincode}
+                        onChange={handleAddressChange}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
                       />
                     </div>
                   </div>
-                )}
-              </label>
-            </div>
+                </form>
+              )}
+
+              {/* STEP 3: PAYMENT CONFIRMATION */}
+              {step === 'payment' && (
+                <div className="space-y-4">
+                  <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-1">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Delivering To:</p>
+                    <p className="font-bold text-slate-900">{addressData.name} ({addressData.phone})</p>
+                    <p className="text-slate-500 text-[11px]">{addressData.street}, {addressData.city} - {addressData.pincode}</p>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-2">Payment Method</label>
+                    <div className="bg-emerald-50 border-2 border-emerald-600 p-4 rounded-2xl flex items-center justify-between shadow-xs">
+                      <div className="flex items-center gap-3">
+                        <div className="w-4 h-4 rounded-full border-4 border-emerald-700 bg-white"></div>
+                        <div>
+                          <p className="font-black text-slate-900 text-xs">Cash on Delivery (COD)</p>
+                          <p className="text-[11px] text-emerald-800 font-medium">Pay cash or UPI directly upon doorstep delivery</p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-black text-emerald-800">FREE</span>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-[11px] text-slate-500 space-y-1">
+                    <div className="flex justify-between">
+                      <span>Items Subtotal:</span>
+                      <span className="font-semibold text-slate-800">₹{totalAmount}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Delivery Charges:</span>
+                      <span className="font-semibold text-emerald-700">FREE</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
 
-        {/* Footer Summary & Action Buttons */}
-        {cart.length > 0 && !orderPlaced && (
-          <div className="p-4 border-t bg-slate-50 space-y-3">
-            <div className="space-y-1 text-sm text-slate-600">
-              <div className="flex justify-between">
-                <span>Subtotal</span>
-                <span>₹{subtotal}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Delivery Fee</span>
-                <span>{deliveryFee === 0 ? <span className="text-emerald-600 font-bold">FREE</span> : `₹${deliveryFee}`}</span>
-              </div>
-              <div className="flex justify-between font-bold text-slate-900 text-base pt-2 border-t">
-                <span>Total Payable</span>
-                <span className="text-emerald-700 font-extrabold">₹{total}</span>
-              </div>
+        {/* Action Controls */}
+        {!orderPlaced && cart.length > 0 && (
+          <div className="p-5 border-t border-slate-100 bg-slate-50/50 space-y-3">
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-slate-500 font-semibold">Total Payable Amount:</span>
+              <span className="text-lg font-black text-slate-900">₹{totalAmount}</span>
             </div>
 
-            {/* Step Transitions */}
-            {checkoutStep === 'cart' && (
+            {step === 'cart' && (
               <button
-                onClick={() => setCheckoutStep('address')}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md cursor-pointer transition-colors"
+                onClick={() => setStep('address')}
+                className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-2xl text-xs uppercase tracking-wider transition shadow-sm cursor-pointer"
               >
-                Proceed to Address
+                Go to Order Details →
               </button>
             )}
 
-            {checkoutStep === 'address' && (
-              <button
-                type="submit"
-                form="address-form"
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md cursor-pointer transition-colors"
-              >
-                Proceed to Payment
-              </button>
+            {step === 'address' && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStep('cart')}
+                  className="w-1/3 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-2xl text-xs transition"
+                >
+                  ← Back
+                </button>
+                <button
+                  type="submit"
+                  form="address-form"
+                  className="w-2/3 py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-2xl text-xs uppercase tracking-wider transition shadow-sm cursor-pointer"
+                >
+                  Go to Payment →
+                </button>
+              </div>
             )}
 
-            {checkoutStep === 'payment' && (
-              <button
-                disabled={isProcessing}
-                onClick={handleFinalPlaceOrder}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md cursor-pointer transition-colors flex items-center justify-center gap-2"
-              >
-                {isProcessing ? 'Verifying Payment...' : `Confirm & Place Order (₹${total})`}
-              </button>
+            {step === 'payment' && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStep('address')}
+                  className="w-1/3 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-2xl text-xs transition"
+                >
+                  ← Back
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmOrder}
+                  className="w-2/3 py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-2xl text-xs uppercase tracking-wider transition shadow-sm cursor-pointer"
+                >
+                  Confirm Order ✓
+                </button>
+              </div>
             )}
           </div>
         )}
