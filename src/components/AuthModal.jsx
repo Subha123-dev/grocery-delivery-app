@@ -26,7 +26,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
     setMessage('');
 
     if (isLogin) {
-      // 1. Log In User
+      // 1. Log In Existing User
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
@@ -38,10 +38,12 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         return;
       }
 
-      onAuthSuccess(data.user);
-      onClose();
+      if (data?.user) {
+        if (onAuthSuccess) onAuthSuccess(data.user);
+        onClose();
+      }
     } else {
-      // 2. Sign Up User with Delivery Metadata
+      // 2. Sign Up New User (Instant access, no email confirmation required)
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -78,9 +80,9 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           },
         ]);
 
-        setMessage(
-          `Verification email sent to ${email}! Please check your Gmail (including Spam folder) and click the confirmation link to activate your account.`
-        );
+        // Immediate Login & Modal Close
+        if (onAuthSuccess) onAuthSuccess(user);
+        onClose();
       }
     }
     setLoading(false);
@@ -91,7 +93,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
       <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 p-6 relative max-h-[90vh] overflow-y-auto">
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-lg font-bold"
+          className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-lg font-bold cursor-pointer"
         >
           ✕
         </button>
@@ -109,14 +111,14 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         </div>
 
         {errorMsg && (
-          <div className="bg-rose-50 text-rose-700 text-xs p-3 rounded-xl border border-rose-200 mb-4">
+          <div className="bg-rose-50 text-rose-700 text-xs p-3 rounded-xl border border-rose-200 mb-4 font-medium">
             {errorMsg}
           </div>
         )}
 
         {message && (
           <div className="bg-emerald-50 text-emerald-800 text-xs p-3 rounded-xl border border-emerald-200 mb-4 leading-relaxed font-medium">
-            📩 {message}
+            {message}
           </div>
         )}
 
@@ -213,9 +215,9 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm transition shadow-md disabled:opacity-50 mt-4"
+            className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm transition shadow-md disabled:opacity-50 mt-4 cursor-pointer"
           >
-            {loading ? 'Processing...' : isLogin ? 'Sign In' : 'Create Account & Send Verification'}
+            {loading ? 'Processing...' : isLogin ? 'Sign In' : 'Create Account'}
           </button>
         </form>
 
@@ -224,12 +226,13 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
             <p className="text-slate-600">
               Don't have an account?{' '}
               <button
+                type="button"
                 onClick={() => {
                   setIsLogin(false);
                   setErrorMsg('');
                   setMessage('');
                 }}
-                className="text-emerald-600 font-bold hover:underline"
+                className="text-emerald-600 font-bold hover:underline cursor-pointer"
               >
                 Sign Up
               </button>
@@ -238,12 +241,13 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
             <p className="text-slate-600">
               Already have an account?{' '}
               <button
+                type="button"
                 onClick={() => {
                   setIsLogin(true);
                   setErrorMsg('');
                   setMessage('');
                 }}
-                className="text-emerald-600 font-bold hover:underline"
+                className="text-emerald-600 font-bold hover:underline cursor-pointer"
               >
                 Log In
               </button>
